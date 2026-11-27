@@ -1,0 +1,84 @@
+# Arma el paquete para Windows (Python portátil + programa + .bat + instructivo) de cada
+# persona y lo publica en la release «ultima-version» (enlace de descarga fijo).
+name: Empaquetar para Windows
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  empaquetar:
+    runs-on: windows-latest
+    strategy:
+      matrix:
+        persona: [074-2026_veronica_roa]   # un archivo por persona en personas/
+    env:
+      PY_VERSION: "3.12.10"
+      CARPETA: dist/Informe-Mensual
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Python portátil + librerías
+        shell: pwsh
+        run: |
+          $d = "$env:CARPETA"
+          New-Item -ItemType Directory "$d/python" -Force | Out-Null
+          Invoke-WebRequest "https://www.python.org/ftp/python/$env:PY_VERSION/python-$env:PY_VERSION-embed-amd64.zip" -OutFile py.zip
+          Expand-Archive py.zip "$d/python"
+          # Habilitar site-packages y la carpeta app/ en el Python portátil
+          $pth = Get-ChildItem "$d/python" -Filter "python*._pth" | Select-Object -First 1
+          $zipStd = ($pth.BaseName) + ".zip"
+          Set-Content $pth.FullName "$zipStd`r`n.`r`nLib\site-packages`r`n..\app`r`nimport site" -Encoding ascii
+          python -m pip install --only-binary=:all: --platform win_amd64 --python-version 3.12 `
+            --target "$d/python/Lib/site-packages" -r requirements.txt
+
+      - name: Programa, .bat, configuración e instructivo
+        shell: pwsh
+        run: |
+          $d = "$env:CARPETA"
+          Copy-Item app "$d/app" -Recurse
+          Remove-Item "$d/app/__pycache__" -Recurse -ErrorAction SilentlyContinue
+          Copy-Item bat/*.bat "$d/"
+          Copy-Item "personas/${{ matrix.persona }}.json" "$d/config.json"
+          Copy-Item docs/INSTRUCTIVO.pdf "$d/"
+
+      - name: Prueba en Windows (paso 1 y paso 2 sin IA)
+        shell: pwsh
+        env:
+          INFORME_SIN_PAUSA: "1"
+          PYTHONUTF8: "1"
+        run: |
+          $d = "$env:CARPETA"
+          $py = "$d/python/python.exe"
+          & $py -c "import docx, openpyxl, PIL, pypdf; print('librerias OK')"
+          & $py "$d/app/preparar_carpetas.py" --mes noviembre --anio 2026 --base prueba
+          if ($LASTEXITCODE) { exit 1 }
+          Set-Content "prueba/Informe NOVIEMBRE 2026/Obligacion 1/Que se hizo.txt" "Prueba: publique 10 piezas en redes." -Encoding utf8
+          Add-Content "prueba/Informe NOVIEMBRE 2026/Link.txt" "OBLIGACIÓN 1 | 1 | | https://example.com/carpeta" -Encoding utf8
+          & $py "$d/app/generar_informe.py" "prueba/Informe NOVIEMBRE 2026" --sin-ia
+          if ($LASTEXITCODE) { exit 1 }
+          if (!(Test-Path "prueba/Entregables NOVIEMBRE 2026/Resumen_Aplicativo.txt")) { throw "No se generó el resumen" }
+          Get-ChildItem "prueba/Entregables NOVIEMBRE 2026" -Recurse | Select-Object -First 15 FullName
+
+      - name: Comprimir
+        shell: pwsh
+        run: Compress-Archive "$env:CARPETA" "Informe-Mensual-${{ matrix.persona }}.zip"
+
+      - name: Publicar en «ultima-version»
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release view ultima-version 2>$null
+          if ($LASTEXITCODE) {
+            gh release create ultima-version --title "Última versión" --notes "Descarga el zip de tu nombre, descomprímelo y abre INSTRUCTIVO.pdf."
+          }
+          gh release upload ultima-version "Informe-Mensual-${{ matrix.persona }}.zip" --clobber
