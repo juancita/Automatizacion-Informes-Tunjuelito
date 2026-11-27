@@ -21,19 +21,19 @@ import comun as c
 PLANTILLA_LINKS = """\
 # ENLACES DEL INFORME — {mes} {anio}
 #
-# Escribe UN enlace por línea, separando con | así:
-#     nombre del enlace | obligación | texto | enlace
+# Por cada enlace: el nombre y las obligaciones en una línea, el enlace en la de abajo,
+# y un renglón en blanco antes del siguiente. Ejemplo:
 #
-# Ejemplos (las líneas que empiezan con # no se tienen en cuenta):
-# OBLIGACIÓN 1 | 1 | | https://gobiernobogota-my.sharepoint.com/...
-# Parrilla de contenidos 2026 | 1 | Programé y publiqué los contenidos de redes del mes | https://gobiernobogota.sharepoint.com/...
-# Comunicados de {mes_min} | 3 | Redacté 8 comunicados para medios y la página web | https://gobiernobogota.sharepoint.com/...
+# Piezas graficas Obligación 1 - 5 - 6
+# https://gobiernobogota.sharepoint.com/...
 #
-# - El TEXTO es lo que hiciste con ese enlace. Si una obligación solo tiene enlaces (sin
-#   capturas ni «Que se hizo.txt»), el informe se redacta con este texto. Si no hace falta, déjalo vacío.
-# - Si el nombre es "OBLIGACIÓN N", ese enlace va en el cuadro "Medio de verificación"
-#   (la carpeta de evidencias de esa obligación).
-# - Un mismo enlace puede ir en varias obligaciones: escribe 1,3,6 en la obligación.
+# Comunicados Obligación 2 - 3
+# https://gobiernobogota.sharepoint.com/...
+# Redacté 8 comunicados para medios y la página web   <- opcional: lo que hiciste
+#
+# - Las líneas que empiezan con # no se tienen en cuenta.
+# - Si una obligación solo tiene enlaces (sin capturas ni texto), el informe se redacta
+#   con el nombre del enlace, lo que escribas debajo y tu informe del mes anterior.
 #
 # Escribe tus enlaces debajo de esta línea:
 
@@ -48,7 +48,7 @@ PLANTILLA_QUE_SE_HIZO = """\
 # No importa la redacción: el programa la mejora. Incluye fechas, cifras y nombres
 # de actividades. Si una captura o un archivo necesita explicación, dilo aquí.
 # Si no hubo actividad este mes, escribe: NA
-# Si en esta obligación solo hay enlaces, puedes dejar esto vacío y escribir el texto en Link.txt.
+# Si en esta obligación solo hay enlaces, puedes dejar esto vacío.
 #
 # (Las líneas que empiezan con # no se tienen en cuenta.)
 
@@ -120,7 +120,7 @@ def main() -> int:
           1. En cada "Obligacion N\\{c.NOMBRE_CAPTURAS}" guarda los pantallazos (con cualquier nombre).
           2. Los Excel, PDF y otros documentos van sueltos en "Obligacion N".
           3. En "Obligacion N\\{c.NOMBRE_QUE_SE_HIZO}" escribe lo que hiciste.
-          4. En "{c.NOMBRE_LINKS}" pon los enlaces: nombre | obligación | texto | enlace.
+          4. En "{c.NOMBRE_LINKS}" pon cada enlace: nombre + "Obligación 1 - 3" y debajo el enlace.
         Cuando todo esté cargado, ejecuta 2_GENERAR_INFORME.bat"""))
     c.abrir_carpeta(raiz)
     c.pausa_final()

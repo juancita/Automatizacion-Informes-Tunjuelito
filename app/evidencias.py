@@ -12,12 +12,14 @@ import re
 from dataclasses import dataclass, field
 from datetime import date, datetime
 from pathlib import Path
-from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
+from urllib.parse import urlsplit, urlunsplit
 
 import comun as c
 
 # Parámetros que Outlook/SharePoint agregan al copiar un enlace desde el correo.
-_PARAMS_RASTREO = {"CT", "OR", "CID", "SI", "SLSync", "clickparams", "xsdata", "sdata"}
+# (se comparan en minúscula: Outlook los pone a veces en mayúscula, a veces no)
+_PARAMS_RASTREO = {"ct", "or", "cid", "si", "slsync", "ga", "clickparams", "xsdata", "sdata",
+                   "wdprevioussession", "wdprevioussessionsrc"}
 _RE_CORREO = re.compile(r"[\w.+-]+@[\w-]+(?:\.[\w-]+)+")
 _RE_TELEFONO = re.compile(r"(?<!\d)(?:\+?57\s?)?(?:3\d{2}|60\d)[\s-]?\d{3}[\s-]?\d{4}(?!\d)")
 NOMBRES_LINKS = {"link.txt", "links.txt", "enlace.txt", "enlaces.txt"}
@@ -98,53 +100,118 @@ def sin_comentarios(texto: str) -> str:
 
 # ---------------------------------------------------------------- enlaces
 def limpiar_url(url: str) -> tuple[str, bool]:
-    """Quita parámetros de rastreo de Outlook. Devuelve (url, se_limpió)."""
+    """Quita parámetros de rastreo de Outlook SIN tocar el resto (SharePoint es quisquilloso
+    con la codificación: %2F debe seguir siendo %2F). Devuelve (url, se_limpió)."""
     url = url.strip().strip("<>\"'").replace("&amp;", "&")
     partes = urlsplit(url)
-    pares = parse_qsl(partes.query, keep_blank_values=True)
-    limpios = [(k, v) for k, v in pares if k not in _PARAMS_RASTREO]
-    if len(limpios) == len(pares):
+    if not partes.query:
         return url, False
-    return urlunsplit(partes._replace(query=urlencode(limpios, safe=":/"))), True
+    trozos = partes.query.split("&")
+    limpios = [t for t in trozos if t.split("=", 1)[0].lower() not in _PARAMS_RASTREO]
+    if len(limpios) == len(trozos):
+        return url, False
+    return urlunsplit(partes._replace(query="&".join(limpios))), True
+
+
+_RE_OBLIG = re.compile(r"obligaci[oó]n(?:es)?\s*[:#.]?\s*(\d+(?:\s*(?:[-,/;]|y)\s*\d+)*)\s*$", re.I)
+_RE_NUMS_FINAL = re.compile(r"(?<![\w])(\d{1,2}(?:\s*(?:[-,/;]|y)\s*\d{1,2})*)\s*$")
+
+
+def titulo_y_obligaciones(linea: str) -> tuple[str, list[int]]:
+    """«Piezas graficas Obligación 1 - 5 - 6» → ("Piezas graficas", [1, 5, 6]).
+    También: «Publicaciones en la pag web 3», «Redes - Obligación 1 - 5», «Obligación 2»."""
+    l = linea.strip()
+    m = _RE_OBLIG.search(l) or _RE_NUMS_FINAL.search(l)
+    if not m:
+        return l, []
+    nums = [int(x) for x in re.findall(r"\d+", m.group(1))]
+    titulo = l[: m.start()].strip(" -–—:|,")
+    return titulo, nums
+
+
+def _nuevo_enlace(titulo: str, nums: list[int], url: str, texto: str, donde: str,
+                  avisos: list[str]) -> Enlace | None:
+    if not nums:
+        avisos.append(f"{donde}: «{titulo[:60]}» no dice a qué obligación pertenece → se ignoró. "
+                      "Escribe al final del nombre: Obligación 1 - 3")
+        return None
+    if " " in url.strip():
+        avisos.append(f"{donde}: el enlace tiene espacios (¿quedó cortado o pegado con texto?).")
+        url = url.split()[0]
+    url, _ = limpiar_url(url)   # limpieza silenciosa: no hay nada que revisar
+    if not titulo:  # la línea decía solo «Obligación 2» → carpeta de esa obligación (va en el cuadro)
+        titulo = f"OBLIGACIÓN {nums[0]}"
+    es_carpeta = bool(re.fullmatch(r"OBLIGACION\s*\d+", c.sin_tildes(titulo).upper()))
+    return Enlace(id="", obligaciones=nums, titulo=titulo, url=url, es_carpeta=es_carpeta, texto=texto.strip())
+
+
+def _linea_con_barras(l: str, donde: str, avisos: list[str]) -> Enlace | None:
+    """Formato antiguo en una línea: nombre | obligación | texto | enlace (cualquier orden)."""
+    partes = [p.strip() for p in re.split(r"\s*\|\s*", l) if p.strip()]
+    url = next(p for p in partes if re.match(r"https?://", p, re.I))
+    resto = [p for p in partes if p is not url]
+    solo_num = r"(?:obligaci[oó]n\s*)?\d+(?:\s*[,y-]\s*\d+)*"
+    num_i = next((i for i, p in enumerate(resto) if re.fullmatch(r"\d+(?:\s*[,y-]\s*\d+)*", p)), None)
+    if num_i is None:
+        num_i = next((i for i, p in enumerate(resto) if re.fullmatch(solo_num, p, re.I)), None)
+    nums = [int(x) for x in re.findall(r"\d+", resto.pop(num_i))] if num_i is not None else []
+    titulo = resto[0] if resto else ""
+    return _nuevo_enlace(titulo, nums, url, " ".join(resto[1:]), donde, avisos)
 
 
 def leer_links(ruta: Path) -> tuple[list[Enlace], list[str]]:
+    """Formato principal (bloques separados por un renglón en blanco):
+
+        Piezas graficas Obligación 1 - 5 - 6
+        https://...
+        (opcional) lo que se hizo con ese enlace, en las líneas de abajo
+
+    También acepta el formato de una línea con barras: nombre | obligación | texto | enlace.
+    """
     enlaces: list[Enlace] = []
     avisos: list[str] = []
     if not ruta.exists():
-        return enlaces, [f"No existe {c.NOMBRE_LINKS}: el informe saldrá sin enlaces."]
+        return enlaces, [f"No hay archivo de enlaces ({c.NOMBRE_LINKS}): el informe saldrá sin enlaces."]
+    nombre = ruta.name
+    titulo_pend: tuple[str, int] | None = None   # (línea de título, número de línea)
+    actual: Enlace | None = None                  # enlace del bloque, para pegarle el texto
     for n, linea in enumerate(leer_txt(ruta).splitlines(), start=1):
         l = linea.strip()
-        if not l or l.startswith("#"):
+        if l.startswith("#"):
             continue
-        # Formato: nombre del enlace | obligación | texto | enlace   (el texto es opcional).
-        # Se reconoce cada campo por su forma, así que el orden no rompe nada.
-        partes = [p.strip() for p in re.split(r"\s*[|\t]\s*", l) if p.strip()]
-        url_i = next((i for i, p in enumerate(partes) if re.match(r"https?://", p, re.I)), None)
-        if url_i is None:
-            avisos.append(f"{c.NOMBRE_LINKS}, línea {n}: no tiene un enlace que empiece por http → se ignoró: «{l[:80]}»")
+        if not l:                                 # renglón en blanco = fin del bloque
+            if titulo_pend and not actual:
+                avisos.append(f"{nombre}, línea {titulo_pend[1]}: «{titulo_pend[0][:60]}» no tiene enlace debajo → se ignoró.")
+            titulo_pend, actual = None, None
             continue
-        url = partes[url_i]
-        if " " in url:
-            avisos.append(f"{c.NOMBRE_LINKS}, línea {n}: el enlace tiene espacios (¿quedó cortado o pegado con texto?).")
-            url = url.split()[0]
-        resto = [p for i, p in enumerate(partes) if i != url_i]
-        solo_num = r"\d+(?:\s*[,y-]\s*\d+)*"
-        num_i = next((i for i, p in enumerate(resto) if re.fullmatch(solo_num, p)), None)
-        if num_i is None:  # «Obligación 3» escrito en el campo de la obligación
-            num_i = next((i for i, p in enumerate(resto)
-                          if re.fullmatch(r"obligaci[oó]n\s*" + solo_num, p, re.I)), None)
-        if num_i is None:
-            avisos.append(f"{c.NOMBRE_LINKS}, línea {n}: falta el número de obligación → se ignoró.")
+        donde = f"{nombre}, línea {n}"
+        if "|" in l and re.search(r"https?://", l, re.I):
+            e = _linea_con_barras(l, donde, avisos)
+            if e:
+                enlaces.append(e)
+            titulo_pend, actual = None, None
             continue
-        nums = [int(x) for x in re.findall(r"\d+", resto.pop(num_i))]
-        titulo = resto[0] if resto else "Enlace"
-        texto = " ".join(resto[1:]).strip()
-        url, limpio = limpiar_url(url)
-        if limpio:
-            avisos.append(f"{c.NOMBRE_LINKS}, línea {n}: se quitaron datos de rastreo de Outlook del enlace «{titulo}».")
-        es_carpeta = bool(re.fullmatch(r"OBLIGACI[OÓ]N\s*\d+", c.sin_tildes(titulo).upper().replace("Ó", "O")))
-        enlaces.append(Enlace(id="", obligaciones=nums, titulo=titulo, url=url, es_carpeta=es_carpeta, texto=texto))
+        url_m = re.match(r"https?://\S+", l, re.I)
+        if url_m:
+            if titulo_pend is None:
+                avisos.append(f"{donde}: hay un enlace sin nombre ni obligación encima → se ignoró.")
+                continue
+            titulo, nums = titulo_y_obligaciones(titulo_pend[0])
+            actual = _nuevo_enlace(titulo, nums, l, "", f"{nombre}, línea {titulo_pend[1]}", avisos)
+            if actual:
+                enlaces.append(actual)
+            titulo_pend = None
+            continue
+        if actual:                                # texto debajo del enlace
+            actual.texto = (actual.texto + " " + l).strip()
+        elif titulo_pend:                         # varias líneas antes del enlace: la 1.ª es el título
+            titulo, nums = titulo_y_obligaciones(l)
+            if nums and not titulo_y_obligaciones(titulo_pend[0])[1]:
+                titulo_pend = (f"{titulo_pend[0]} {l}", titulo_pend[1])
+        else:
+            titulo_pend = (l, n)
+    if titulo_pend and not actual:
+        avisos.append(f"{nombre}, línea {titulo_pend[1]}: «{titulo_pend[0][:60]}» no tiene enlace debajo → se ignoró.")
     return enlaces, avisos
 
 
@@ -309,9 +376,6 @@ def leer_informe(raiz: Path, cfg: dict, mes: int, anio: int) -> tuple[list[Oblig
 
         ob = Obligacion(numero=n, texto_contrato=o["texto"], borrador=borrador, enlaces=propios,
                         capturas=capturas, adjuntos=adjuntos, avisos=avisos)
-        if not ob.carpeta and not ob.vacia:
-            avisos.append(f"No hay enlace «OBLIGACIÓN {n}» en {c.NOMBRE_LINKS}: el cuadro de "
-                          "«Medio de verificación» quedará sin el enlace a la carpeta.")
         textos_links = [e for e in propios if e.texto]
         if not borrador and not textos_links and not ob.vacia:
             avisos.append("No hay texto de lo que se hizo (ni en el .txt ni en los enlaces): se redactó con las "

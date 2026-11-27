@@ -101,17 +101,23 @@ h += pasos([
     "y el programa los lee (de los Excel cuenta él mismo las filas del mes).",
     "<b>Que se hizo.txt</b>: escribe lo que hiciste, sin preocuparte por la redacción. Incluye fechas, cifras y "
     "nombres de actividades. Si no hubo nada ese mes, escribe <b>NA</b>.",
-    "<b>Link.txt</b>: un enlace por línea, separando con la barra <b>|</b> (en el teclado latinoamericano es la tecla a la izquierda del 1):",
+    "<b>Link.txt</b>: por cada enlace, una línea con el nombre y las obligaciones, debajo el enlace, "
+    "y un renglón en blanco antes del siguiente:",
 ])
 h.append(Preformatted(
-    "nombre del enlace | obligación | texto | enlace\n\n"
-    "OBLIGACIÓN 1 | 1 | | https://gobiernobogota-my.sharepoint.com/...\n"
-    "Parrilla de contenidos | 1 | Programé los contenidos de redes del mes | https://...\n"
-    "Comunicados de noviembre | 3,6 | Redacté los comunicados para medios | https://...", CODIGO))
-h += [Paragraph("• El nombre <b>OBLIGACIÓN N</b> va en el cuadro «Medio de verificación» (la carpeta de esa obligación).", P),
-      Paragraph("• El <b>texto</b> es lo que hiciste con ese enlace. Si una obligación solo tiene enlaces (sin capturas ni "
-                "texto), el informe se redacta con él. Si no hace falta, déjalo vacío (dos barras seguidas).", P),
-      Paragraph("• Un enlace que sirve para varias obligaciones: escribe los números separados por coma (3,6).", P)]
+    "Piezas graficas Obligación 1 - 5 - 6\n"
+    "https://gobiernobogota.sharepoint.com/...\n\n"
+    "Publicaciones en la pag web 3\n"
+    "https://gobiernobogota.sharepoint.com/...\n\n"
+    "Comunicados Obligación 2 - 3\n"
+    "https://gobiernobogota.sharepoint.com/...\n"
+    "Redacté 8 comunicados para medios y la página web     <- opcional", CODIGO))
+h += [Paragraph("• Las obligaciones van al final del nombre: «Obligación 1 - 5 - 6» o solo el número («… web 3»).", P),
+      Paragraph("• Puedes pegar el enlace tal como lo copias de Outlook o SharePoint: el programa le quita lo que sobra.", P),
+      Paragraph("• Debajo del enlace puedes escribir lo que hiciste (opcional). Si una obligación solo tiene enlaces, "
+                "el informe se redacta con eso y con tu informe del mes anterior como guía.", P),
+      Paragraph("• Si un enlace es la carpeta general de una obligación, escribe solo «Obligación 2» como nombre: "
+                "irá en el cuadro «Medio de verificación».", P)]
 
 h.append(PageBreak())
 h += [Paragraph("5. Al final del mes — Paso 2: generar el informe", H)]

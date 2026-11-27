@@ -15,8 +15,15 @@ Dentro viene `INSTRUCTIVO.pdf` con el paso a paso.
    - `CPS …/OBLIGACIÓN N/Obligación N.docx` (+ adjuntos) — lo que se sube al Drive;
    - `Resumen_Aplicativo.txt` y `Revision.txt` — FUERA de la carpeta CPS (no se entregan).
 
-`Link.txt`: `nombre del enlace | obligación | texto | enlace` (el texto es opcional; si una
-obligación solo tiene enlaces, se redacta con él). El nombre `OBLIGACIÓN N` va al cuadro.
+`Link.txt` (o `Links.txt`): bloques separados por un renglón en blanco —
+```
+Piezas graficas Obligación 1 - 5 - 6
+https://gobiernobogota.sharepoint.com/...
+(opcional) lo que se hizo con ese enlace
+```
+Las obligaciones van al final del nombre («Obligación 1 - 5 - 6» o solo «3»). El rastreo de Outlook
+se quita solo. Un bloque cuyo nombre es solo «Obligación N» va al cuadro «Medio de verificación».
+También se acepta el formato antiguo de una línea: `nombre | obligación | texto | enlace`.
 
 ## Código (`app/`)
 | Archivo | Qué hace |
